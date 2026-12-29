@@ -3,6 +3,10 @@
 const COPY = {
   'zh-CN': {
     title: '批量重命名',
+    reading: count => `正在读取 ${count} 个文件名…`,
+    preparing: count => `正在检查 ${count} 个新文件名…`,
+    namesUnavailable: '部分文件名无法读取。请刷新资源库后重新选择。',
+    tooMany: limit => `一次最多可重命名 ${limit} 个文件，请分批操作。`,
     apply: '应用',
     selected: (count, changed) => `已选 ${count} 个资产，将重命名 ${changed} 个。扩展名会保持不变。`,
     duplicate: (count) => `${count} 个新文件名重复，确认后宿主会跳过冲突项。`,
@@ -52,6 +56,10 @@ const COPY = {
   },
   en: {
     title: 'Batch Rename',
+    reading: count => `Reading ${count} file names…`,
+    preparing: count => `Checking ${count} new file names…`,
+    namesUnavailable: 'Some file names could not be read. Refresh the library and select the files again.',
+    tooMany: limit => `Rename up to ${limit} files at a time. Select a smaller batch.`,
     apply: 'Apply',
     selected: (count, changed) => `${count} assets selected; ${changed} will be renamed. Extensions stay unchanged.`,
     duplicate: (count) => `${count} proposed names are duplicates. Conflicting items will be skipped.`,

@@ -6,9 +6,9 @@ const { getCopy } = require('./copy');
 
 const PLUGIN_ID = 'com.dolag.serpent.renamer';
 
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
-}
+// Host asset.list and asset.rename-files have separate size limits.
+const PAGE_SIZE = 200;
+const MAX_RENAMES = 10_000;
 
 function unwrapDialogResult(value) {
   if (value === null || value === undefined || typeof value !== 'object') return null;
@@ -25,7 +25,8 @@ function normalizeAssetSummary(asset) {
   if (assetId.length === 0) return null;
   const name = typeof value.displayName === 'string' && value.displayName.length > 0
     ? value.displayName
-    : typeof value.name === 'string' && value.name.length > 0 ? value.name : assetId;
+    : typeof value.name === 'string' && value.name.length > 0 ? value.name : '';
+  if (!name) return null;
   return { assetId, displayName: name };
 }
 
@@ -87,30 +88,35 @@ function createPluginRuntime() {
 
     const scoped = serpent.forLibrary(targets.targetLibraryId);
     const byId = new Map(targets.assets.map((asset) => [asset.assetId, asset]));
-    if (byId.size < targets.assetIds.length && typeof scoped?.assets?.list === 'function') {
-      const missingIds = targets.assetIds.filter((assetId) => !byId.has(assetId));
+    const missingIds = targets.assetIds.filter(id => !byId.has(id));
+    if (missingIds.length > PAGE_SIZE) {
+      await notifyUser(scoped, { severity: 'info', title: copy.title, message: copy.reading(missingIds.length) });
+    }
+    for (let offset = 0; offset < missingIds.length; offset += PAGE_SIZE) {
+      const assetIds = missingIds.slice(offset, offset + PAGE_SIZE);
       try {
         const listed = normalizeListedAssets(await scoped.assets.list({
-          assetIds: missingIds,
-          limit: missingIds.length,
-          offset: 0,
+          assetIds, recursive: true, limit: assetIds.length, offset: 0,
         }));
         for (const asset of listed) byId.set(asset.assetId, asset);
       } catch {
-        // The invocation snapshot remains a valid fallback for older Hosts.
+        // A partial snapshot must never turn IDs into filenames.
+      }
+      if (assetIds.some(id => !byId.has(id))) {
+        await notifyUser(scoped, { severity: 'warning', title: copy.title, message: copy.namesUnavailable });
+        return;
       }
     }
-    const assets = targets.assetIds.map((assetId) => byId.get(assetId) ?? {
-      assetId,
-      displayName: assetId,
-    });
+    const assets = targets.assetIds.map(id => byId.get(id));
+    let renderedPreviews;
     let renderedOptions = null;
     const rawResult = await serpent.ui.openDialog({
       title: copy.title,
       submitLabel: copy.apply,
       render(ui) {
-        return renderRenameDialog(ui, assets, targets.locale, (options) => {
+        return renderRenameDialog(ui, assets, targets.locale, (options, previews) => {
           renderedOptions = options;
+          renderedPreviews = previews;
         });
       },
     });
@@ -123,7 +129,9 @@ function createPluginRuntime() {
       ...(renderedOptions ?? {}),
       ...values,
     });
-    const previews = buildRenamePreview(assets, options);
+    const previews = renderedPreviews && Object.keys(options).every(key => options[key] === renderedOptions[key])
+      ? renderedPreviews
+      : buildRenamePreview(assets, options, 0);
     const invalid = previews.find((preview) => preview.invalidReason !== null);
     if (invalid !== undefined) {
       await notifyUser(scoped, {
@@ -142,6 +150,13 @@ function createPluginRuntime() {
     if (items.length === 0) {
       await notifyUser(scoped, { severity: 'info', title: copy.title, message: copy.noChanges });
       return;
+    }
+    if (items.length > MAX_RENAMES) {
+      await notifyUser(scoped, { severity: 'warning', title: copy.title, message: copy.tooMany(MAX_RENAMES) });
+      return;
+    }
+    if (items.length > PAGE_SIZE) {
+      await notifyUser(scoped, { severity: 'info', title: copy.title, message: copy.preparing(items.length) });
     }
     const result = normalizeRenameResult(await scoped.assets.renameFiles(items));
     const skipped = result.skipped.length;

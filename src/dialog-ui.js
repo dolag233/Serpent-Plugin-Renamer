@@ -79,8 +79,8 @@ function renderRenameDialog(ui, assets, locale = 'zh-CN', onRenderOptions) {
     numberingPosition: numberingPosition.get(),
     numberingSeparator: numberingSeparator.get(),
   };
-  onRenderOptions?.(options);
-  const previews = buildRenamePreview(assets, options);
+  const previews = buildRenamePreview(assets, options, PREVIEW_ROW_LIMIT);
+  onRenderOptions?.(options, previews);
   const changedCount = previews.filter((preview) => preview.changed).length;
   const duplicateCount = previews.filter((preview) => preview.duplicate).length;
   const invalidReasons = [...new Set(

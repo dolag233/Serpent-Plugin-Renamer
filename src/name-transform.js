@@ -50,12 +50,11 @@ function regexForReplace(isRegex, source, caseSensitive) {
   return compileRenamePattern(isRegex ? source : escapeRegExp(source), `g${caseSensitive ? '' : 'i'}`);
 }
 
-function applyRegexOperation(baseName, pattern, replacement, caseSensitive, isRegex) {
-  const source = String(pattern ?? '');
-  if (source.length === 0) {
-    return { value: baseName, beforeSegments: [{ text: baseName }], afterSegments: [{ text: baseName }] };
-  }
-  const regex = regexForReplace(isRegex, source, caseSensitive);
+function applyRegexOperation(baseName, rule, highlight) {
+  const { regex, replacement, isRegex } = rule;
+  const value = regex ? baseName.replace(regex, isRegex ? replacement : () => replacement) : baseName;
+  if (!highlight) return { value };
+  if (!regex) return { value, beforeSegments: [{ text: baseName }], afterSegments: [{ text: baseName }] };
   const beforeSegments = [];
   const afterSegments = [];
   let cursor = 0;
@@ -74,10 +73,7 @@ function applyRegexOperation(baseName, pattern, replacement, caseSensitive, isRe
   beforeSegments.push({ text: baseName.slice(cursor) });
   afterSegments.push({ text: baseName.slice(cursor) });
   return {
-    value: baseName.replace(
-      regexForReplace(isRegex, source, caseSensitive),
-      isRegex ? replacement : () => String(replacement),
-    ),
+    value,
     beforeSegments: mergeSegments(beforeSegments),
     afterSegments: mergeSegments(afterSegments),
   };
@@ -108,10 +104,7 @@ function numberingToken(options, sequence = {}) {
   return token;
 }
 
-function transformFileName(fileName, options = {}, sequence = {}) {
-  const { baseName, extension } = splitFileName(fileName);
-  const prefix = String(options.prefix ?? '');
-  const suffix = String(options.suffix ?? '');
+function prepareReplacement(options) {
   const replacementPattern = String(options.replacementPattern ?? options.keyword ?? options.regexPattern ?? '');
   const replacementText = String(options.replacementText
     ?? options.keywordReplacement
@@ -121,18 +114,24 @@ function transformFileName(fileName, options = {}, sequence = {}) {
   const legacyRegex = String(options.regexPattern ?? '') !== '' && options.replacementPattern === undefined;
   const replacementRegex = options.replacementRegex === true || legacyRegex;
   const replacementCaseSensitive = options.replacementCaseSensitive !== false;
-  const operation = applyRegexOperation(
-    baseName,
-    replacementPattern,
-    replacementText,
-    replacementCaseSensitive,
-    replacementRegex,
-  );
+  return {
+    regex: regexForReplace(replacementRegex, replacementPattern, replacementCaseSensitive),
+    replacement: replacementText,
+    isRegex: replacementRegex,
+  };
+}
+
+function transformFileName(fileName, options = {}, sequence = {}, rule = prepareReplacement(options), highlight = true) {
+  const { baseName, extension } = splitFileName(fileName);
+  const prefix = String(options.prefix ?? '');
+  const suffix = String(options.suffix ?? '');
+  const operation = applyRegexOperation(baseName, rule, highlight);
   const number = numberingToken(options, sequence);
   const numberedName = options.numberingPosition === 'suffix'
     ? `${prefix}${operation.value}${suffix}${number}`
     : `${number}${prefix}${operation.value}${suffix}`;
   const nextBaseName = numberedName;
+  if (!highlight) return { fileName: nextBaseName + extension, baseName: nextBaseName };
   const afterSegments = mergeSegments([
     ...(options.numberingPosition === 'suffix' ? [] : [{ text: number, tone: number.length > 0 ? 'change' : undefined }]),
     { text: prefix, tone: prefix.length > 0 ? 'change' : undefined },
@@ -144,7 +143,7 @@ function transformFileName(fileName, options = {}, sequence = {}) {
     fileName: `${nextBaseName}${extension}`,
     baseName: nextBaseName,
     extension,
-    regex: replacementPattern.length > 0 ? regexForReplace(replacementRegex, replacementPattern, replacementCaseSensitive) : null,
+    regex: rule.regex,
     beforeSegments: appendExtension(operation.beforeSegments, extension),
     afterSegments: appendExtension(afterSegments, extension),
   };
@@ -157,11 +156,12 @@ function validateFileName(fileName) {
   return null;
 }
 
-function previewRename(asset, options = {}, sequence = {}) {
+function previewRename(asset, options = {}, sequence = {}, rule, highlight = true) {
   const assetId = String(asset?.assetId ?? asset?.id ?? '');
   const before = String(asset?.displayName ?? asset?.name ?? assetId);
   try {
-    const transformed = transformFileName(before, options, sequence);
+    if (rule?.error) throw rule.error;
+    const transformed = transformFileName(before, options, sequence, rule, highlight);
     const invalidReason = validateFileName(transformed.fileName);
     return {
       assetId,
@@ -177,34 +177,34 @@ function previewRename(asset, options = {}, sequence = {}) {
       assetId,
       before,
       after: before,
-      beforeSegments: [{ text: before }],
-      afterSegments: [{ text: before }],
+      beforeSegments: highlight ? [{ text: before }] : undefined,
+      afterSegments: highlight ? [{ text: before }] : undefined,
       changed: false,
       invalidReason: error instanceof Error ? error.message : String(error),
     };
   }
 }
 
-function buildRenamePreview(assets, options = {}) {
+function buildRenamePreview(assets, options = {}, highlightLimit = Infinity) {
   const list = Array.isArray(assets) ? assets : [];
-  const previews = list.map((asset, index) => previewRename(asset, options, { index, total: list.length }));
+  let rule;
+  try {
+    rule = prepareReplacement(options);
+  } catch (error) {
+    rule = { error };
+  }
   const names = new Map();
-  for (const preview of previews) {
-    if (!preview.changed || preview.invalidReason !== null) continue;
-    const key = preview.after.toLocaleLowerCase();
-    const matching = names.get(key) ?? [];
-    matching.push(preview.assetId);
-    names.set(key, matching);
-  }
-  const duplicateAssetIds = new Set();
-  for (const matching of names.values()) {
-    if (matching.length < 2) continue;
-    for (const assetId of matching) duplicateAssetIds.add(assetId);
-  }
-  return previews.map((preview) => ({
-    ...preview,
-    duplicate: duplicateAssetIds.has(preview.assetId),
-  }));
+  return list.map((asset, index) => {
+    const preview = previewRename(asset, options, { index, total: list.length }, rule, index < highlightLimit);
+    preview.duplicate = false;
+    if (preview.changed && preview.invalidReason === null) {
+      const key = preview.after.toLocaleLowerCase();
+      const first = names.get(key);
+      if (first) first.duplicate = preview.duplicate = true;
+      else names.set(key, preview);
+    }
+    return preview;
+  });
 }
 
 module.exports = {

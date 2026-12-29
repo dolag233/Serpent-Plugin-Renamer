@@ -161,3 +161,61 @@ test('submits selected numbering direction and position from widget values', asy
   ]);
   await runtime.dispose();
 });
+
+async function runLargeSelection(count, { missing = false, partial = false, cancel = false } = {}) {
+  const runtime = createPluginRuntime();
+  const ids = Array.from({ length: count }, (_, i) => 'id-' + i);
+  const calls = [], requests = [], notes = [];
+  const ui = {
+    async openDialog() { return cancel ? null : { prefix: 'new-' }; },
+    async notify(note) { notes.push(note); },
+  };
+  const assets = {
+    async list({ assetIds, limit, offset }) {
+      requests.push(assetIds.length);
+      assert.ok(limit <= 200);
+      assert.equal(offset, 0);
+      return { items: assetIds.toReversed().filter(id => !missing || id !== ids.at(-1))
+        .map(id => ({ id, name: 'sample-' + id + '.jpg' })) };
+    },
+    async renameFiles(items) {
+      calls.push(items);
+      return { renamedCount: items.length };
+    },
+  };
+  await runtime.setup({ serpent: { commands: { register() {} }, ui, forLibrary: () => ({ ui, assets }) } });
+  await runtime.runRenameCommand({ invocation: { libraryId: 'lib', selection: {
+    assetIds: ids, assets: partial ? [{ id: ids[0], name: 'original.jpg' }, { id: ids[1] }] : [],
+  } } });
+  return { calls, requests, notes };
+}
+
+test('loads 9713 names within Host limits and preserves one confirmation and selection order', async () => {
+  const { calls, requests, notes } = await runLargeSelection(9713, { partial: true });
+  assert.equal(requests.length, 49);
+  assert.equal(requests.at(-1), 112);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].length, 9713);
+  assert.equal(calls[0][0].newBaseName, 'new-original');
+  assert.equal(calls[0][1].newBaseName, 'new-sample-id-1');
+  assert.equal(calls[0].at(-1).newBaseName, 'new-sample-id-9712');
+  assert.match(notes.at(-2).message, /9713/);
+});
+
+test('never substitutes asset IDs for unavailable names', async () => {
+  const { calls, notes } = await runLargeSelection(401, { missing: true });
+  assert.equal(calls.length, 0);
+  assert.equal(notes.at(-1).severity, 'warning');
+});
+
+test('cancelling a large preview sends no file command', async () => {
+  const { calls } = await runLargeSelection(3744, { cancel: true });
+  assert.equal(calls.length, 0);
+});
+
+test('never splits an oversized rename into separately confirmed writes', async () => {
+  const { calls, notes } = await runLargeSelection(10001);
+  assert.equal(calls.length, 0);
+  assert.equal(notes.at(-1).severity, 'warning');
+  assert.match(notes.at(-1).message, /10000/);
+});

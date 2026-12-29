@@ -114,3 +114,17 @@ test('numbers selected assets with fixed width, affixes, and forward or reverse 
     numberingSeparator: 'both',
   }, { index: 0, total: 1 }).fileName, 'one_7_.png');
 });
+
+test('limits highlight work while checking hidden rows and preserving reverse numbering', () => {
+  const assets = Array.from({ length: 9713 }, (_, i) => ({ id: String(i), name: 'A-' + i + '.jpg' }));
+  const options = { replacementPattern: 'A-(.*)', replacementRegex: true, replacementText: 'file-$1',
+    numberingEnabled: true, numberingDirection: 'reverse', numberingPosition: 'suffix', numberingSeparator: 'before' };
+  const preview = buildRenamePreview(assets, options, 500);
+  assert.equal(preview[499].afterSegments.length > 0, true);
+  assert.equal(preview[500].afterSegments, undefined);
+  assert.equal(preview.at(-1).after, 'file-9712_1.jpg');
+  const duplicates = buildRenamePreview(assets, { ...options, numberingEnabled: false, replacementText: 'same' }, 500);
+  assert.ok(duplicates[0].duplicate && duplicates.at(-1).duplicate);
+  const invalid = buildRenamePreview(assets, { replacementPattern: '9712', replacementText: '/' }, 500);
+  assert.ok(invalid.at(-1).invalidReason);
+});
