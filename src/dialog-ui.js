@@ -36,6 +36,8 @@ function optionsFromWidgetValues(values = {}) {
     numberingStart: Number.isFinite(Number(values.numberingStart)) ? Math.floor(Number(values.numberingStart)) : 1,
     numberingWidth: Number.isFinite(Number(values.numberingWidth)) ? Math.max(1, Math.floor(Number(values.numberingWidth))) : 3,
     numberingFormat: textValue(values, 'numberingFormat') || 'plain',
+    numberingOrder: textValue(values, 'numberingOrder') || 'browse',
+    sortDirection: textValue(values, 'sortDirection') || 'asc',
     numberingDirection: textValue(values, 'numberingDirection')
       || (booleanValue(values, 'numberingDirectionReverse', false) ? 'reverse' : 'forward'),
     numberingPosition: textValue(values, 'numberingPosition')
@@ -44,7 +46,7 @@ function optionsFromWidgetValues(values = {}) {
   };
 }
 
-function renderRenameDialog(ui, assets, locale = 'zh-CN', onRenderOptions) {
+function renderRenameDialog(ui, assets, locale = 'zh-CN', onRenderOptions, ordering) {
   const copy = getCopy(locale);
   const prefix = ui.state('');
   const suffix = ui.state('');
@@ -56,6 +58,8 @@ function renderRenameDialog(ui, assets, locale = 'zh-CN', onRenderOptions) {
   const numberingStart = ui.state(1);
   const numberingWidth = ui.state(3);
   const numberingFormat = ui.state('plain');
+  const numberingOrder = ui.state('browse');
+  const sortDirection = ui.state('asc');
   const numberingDirection = ui.state('forward');
   const numberingPosition = ui.state('suffix');
   const numberingSeparator = ui.state('before');
@@ -75,11 +79,13 @@ function renderRenameDialog(ui, assets, locale = 'zh-CN', onRenderOptions) {
     numberingStart: numberingStart.get(),
     numberingWidth: numberingWidth.get(),
     numberingFormat: numberingFormat.get(),
+    numberingOrder: numberingOrder.get(),
+    sortDirection: sortDirection.get(),
     numberingDirection: numberingDirection.get(),
     numberingPosition: numberingPosition.get(),
     numberingSeparator: numberingSeparator.get(),
   };
-  const previews = buildRenamePreview(assets, options, PREVIEW_ROW_LIMIT);
+  const previews = buildRenamePreview(ordering?.current() ?? assets, options, PREVIEW_ROW_LIMIT);
   onRenderOptions?.(options, previews);
   const changedCount = previews.filter((preview) => preview.changed).length;
   const duplicateCount = previews.filter((preview) => preview.duplicate).length;
@@ -137,6 +143,25 @@ function renderRenameDialog(ui, assets, locale = 'zh-CN', onRenderOptions) {
       ui.switch({ id: 'numberingEnabled', label: copy.numbering, value: numberingEnabled.get(), onChange: numberingEnabled.set }),
     ),
     ui.column(
+      ui.row(
+        ui.select({
+          id: 'numberingOrder', label: copy.numberingOrder, value: numberingOrder.get(),
+          disabled: !numberingEnabled.get(),
+          options: ['browse', 'name', 'extension', 'modified_at', 'byte_size', 'long_edge', 'duration',
+            'created_at', 'rating', 'color', 'author', 'shuffle'].map((value, i) => ({ value, label: copy.sortFields[i] })),
+          onChange: async value => {
+            if (!ordering || await ordering.select(value, sortDirection.get())) numberingOrder.set(value);
+          },
+        }),
+        ui.select({
+          id: 'sortDirection', label: copy.sortDirection, value: sortDirection.get(),
+          disabled: !numberingEnabled.get() || ['browse', 'shuffle'].includes(numberingOrder.get()),
+          options: [{ value: 'asc', label: copy.asc }, { value: 'desc', label: copy.desc }],
+          onChange: async value => {
+            if (!ordering || await ordering.select(numberingOrder.get(), value)) sortDirection.set(value);
+          },
+        }),
+      ),
       ui.row(
         ui.number({ id: 'numberingStart', label: copy.numberingStart, value: numberingStart.get(), min: 0, step: 1, disabled: !numberingEnabled.get(), onChange: numberingStart.set }),
         ui.select({
@@ -205,9 +230,7 @@ function renderRenameDialog(ui, assets, locale = 'zh-CN', onRenderOptions) {
     }),
   );
   return ui.column(
-    ui.group(
-      copy.parameters,
-      ui.tabs({
+    ui.tabs({
         id: 'renameMode',
         value: activeTab.get(),
         onChange: activeTab.set,
@@ -216,10 +239,9 @@ function renderRenameDialog(ui, assets, locale = 'zh-CN', onRenderOptions) {
           { id: 'replacement', label: copy.replacement, children: [replacementPanel] },
           { id: 'numbering', label: copy.numbering, children: [numberingPanel] },
         ],
-      }),
-    ),
-    previewPanel,
+    }),
     ...notes,
+    previewPanel,
   );
 }
 

@@ -36,8 +36,7 @@ function createFakeUi() {
 }
 
 function findTabs(tree) {
-  const parameters = tree.children.find((child) => child?.type === 'group');
-  return parameters?.children.find((child) => child?.type === 'tabs');
+  return tree.children.find((child) => child?.type === 'tabs');
 }
 
 test('renders tabs, a plain control column, and a two-column preview list', () => {
@@ -66,10 +65,9 @@ test('keeps status notes below the form so live preview updates do not reshuffle
     { id: 'asset-1', name: 'shot.png' },
     { id: 'asset-2', name: 'shot.png' },
   ]);
-  assert.deepEqual(tree.children.map((child) => child?.type), ['group', 'group', 'note']);
-  assert.equal(tree.children[0].title, '命名参数');
-  assert.equal(tree.children[1].title, '命名预览');
-  assert.match(tree.children[2].text, /已选 2 个资产/);
+  assert.deepEqual(tree.children.map((child) => child?.type), ['tabs', 'note', 'group']);
+  assert.equal(tree.children[2].title, '命名预览');
+  assert.match(tree.children[1].text, /已选 2 个资产/);
 
   const prefixField = findTabs(tree).tabs[0].children[0].children[0].children
     .find((child) => child?.id === 'prefix');
@@ -81,12 +79,11 @@ test('keeps status notes below the form so live preview updates do not reshuffle
   ]);
   assert.deepEqual(
     withDuplicates.children.map((child) => child?.type),
-    ['group', 'group', 'note', 'note'],
+    ['tabs', 'note', 'note', 'group'],
   );
-  assert.equal(withDuplicates.children[0].title, '命名参数');
-  assert.equal(withDuplicates.children[1].title, '命名预览');
-  assert.match(withDuplicates.children[2].text, /将重命名 2 个/);
-  assert.match(withDuplicates.children[3].text, /新文件名重复/);
+  assert.equal(withDuplicates.children[3].title, '命名预览');
+  assert.match(withDuplicates.children[1].text, /将重命名 2 个/);
+  assert.match(withDuplicates.children[2].text, /新文件名重复/);
 });
 
 test('normalizes submitted widget values', () => {
@@ -101,6 +98,8 @@ test('normalizes submitted widget values', () => {
     numberingStart: 1,
     numberingWidth: 3,
     numberingFormat: 'plain',
+    numberingOrder: 'browse',
+    sortDirection: 'asc',
     numberingDirection: 'forward',
     numberingPosition: 'suffix',
     numberingSeparator: 'before',
@@ -124,6 +123,8 @@ test('normalizes matching mode and radio-like numbering controls from submitted 
     numberingStart: 1,
     numberingWidth: 3,
     numberingFormat: 'plain',
+    numberingOrder: 'browse',
+    sortDirection: 'asc',
     numberingDirection: 'reverse',
     numberingPosition: 'suffix',
     numberingSeparator: 'before',
@@ -212,9 +213,9 @@ test('keeps numbering disabled by default and disables dependent controls', () =
   const paddedTree = renderRenameDialog(ui, [{ id: 'asset-1', name: 'shot.png' }]);
   const padded = findTabs(paddedTree).tabs.find((tab) => tab.id === 'numbering');
   const paddedRows = padded.children[0].children[1].children;
-  const width = paddedRows[2].children.find((control) => control.id === 'numberingWidth');
+  const width = paddedRows[3].children.find((control) => control.id === 'numberingWidth');
   assert.equal(width?.value, 3);
-  assert.deepEqual(paddedRows[1].children.find((control) => control.id === 'numberingPosition')?.options, [
+  assert.deepEqual(paddedRows[2].children.find((control) => control.id === 'numberingPosition')?.options, [
     { value: 'prefix', label: '文件名前' },
     { value: 'suffix', label: '文件名后' },
   ]);

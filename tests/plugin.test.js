@@ -219,3 +219,28 @@ test('never splits an oversized rename into separately confirmed writes', async 
   assert.equal(notes.at(-1).severity, 'warning');
   assert.match(notes.at(-1).message, /10000/);
 });
+
+test('reuses browse order and sorts a complete selection through the catalog', async () => {
+  const { createOrdering } = require('../src/plugin');
+  const assets = ['b', 'a', 'c'].map(assetId => ({ assetId }));
+  const calls = [];
+  const order = createOrdering(assets, { assets: { list: async input => {
+    calls.push(input);
+    return { orderedIds: ['c', 'b', 'a'] };
+  } } }, {});
+  assert.deepEqual(order.current(), assets);
+  await order.select('modified_at', 'desc');
+  assert.deepEqual(order.current().map(item => item.assetId), ['c', 'b', 'a']);
+  await order.select('modified_at', 'desc');
+  await order.select('browse', 'asc');
+  assert.deepEqual(order.current(), assets);
+  assert.deepEqual(calls, [{ assetIds: ['b', 'a', 'c'], recursive: true, showIgnored: true, orderOnly: { field: 'modified_at', order: 'desc' } }]);
+});
+
+test('a partial sort cannot renumber only part of the selection', async () => {
+  const { createOrdering } = require('../src/plugin');
+  const assets = [{ assetId: 'a' }, { assetId: 'b' }];
+  const order = createOrdering(assets, { assets: { list: async () => ({ orderedIds: ['a'] }) } }, {});
+  assert.equal(await order.select('color', 'asc'), false);
+  assert.deepEqual(order.current(), assets);
+});

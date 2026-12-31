@@ -68,6 +68,43 @@ async function notifyUser(serpent, input) {
   }
 }
 
+function createOrdering(assets, scoped, copy) {
+  const byId = new Map(assets.map(asset => [asset.assetId, asset]));
+  const assetIds = [...byId.keys()];
+  let current = assets;
+  let key = 'browse';
+  return {
+    current: () => current,
+    async select(field, order) {
+      const requested = ['shuffle', 'browse'].includes(field) ? field : field + ':' + order;
+      if (requested === key) return true;
+      if (field === 'browse') current = assets;
+      else if (field === 'shuffle') {
+        current = assets.slice();
+        for (let i = current.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [current[i], current[j]] = [current[j], current[i]];
+        }
+      } else {
+        try {
+          const result = unwrapDialogResult(await scoped.assets.list({
+            assetIds, recursive: true, showIgnored: true, orderOnly: { field, order },
+          }));
+          const ids = result.orderedIds;
+          if (!Array.isArray(ids) || ids.length !== assets.length || new Set(ids).size !== assets.length
+              || ids.some(id => !byId.has(id))) throw new Error('Incomplete order');
+          current = ids.map(id => byId.get(id));
+        } catch {
+          await notifyUser(scoped, { severity: 'warning', title: copy.title, message: copy.orderUnavailable });
+          return false;
+        }
+      }
+      key = requested;
+      return true;
+    },
+  };
+}
+
 function createPluginRuntime() {
   let serpent;
   let lifecycleSignal;
@@ -96,7 +133,7 @@ function createPluginRuntime() {
       const assetIds = missingIds.slice(offset, offset + PAGE_SIZE);
       try {
         const listed = normalizeListedAssets(await scoped.assets.list({
-          assetIds, recursive: true, limit: assetIds.length, offset: 0,
+          assetIds, recursive: true, showIgnored: true, limit: assetIds.length, offset: 0,
         }));
         for (const asset of listed) byId.set(asset.assetId, asset);
       } catch {
@@ -108,16 +145,18 @@ function createPluginRuntime() {
       }
     }
     const assets = targets.assetIds.map(id => byId.get(id));
+    const ordering = createOrdering(assets, scoped, copy);
     let renderedPreviews;
     let renderedOptions = null;
     const rawResult = await serpent.ui.openDialog({
       title: copy.title,
       submitLabel: copy.apply,
+      width: 'wide',
       render(ui) {
         return renderRenameDialog(ui, assets, targets.locale, (options, previews) => {
           renderedOptions = options;
           renderedPreviews = previews;
-        });
+        }, ordering);
       },
     });
     const values = unwrapDialogResult(rawResult);
@@ -129,9 +168,10 @@ function createPluginRuntime() {
       ...(renderedOptions ?? {}),
       ...values,
     });
+    if (!await ordering.select(options.numberingOrder, options.sortDirection)) return;
     const previews = renderedPreviews && Object.keys(options).every(key => options[key] === renderedOptions[key])
       ? renderedPreviews
-      : buildRenamePreview(assets, options, 0);
+      : buildRenamePreview(ordering.current(), options, 0);
     const invalid = previews.find((preview) => preview.invalidReason !== null);
     if (invalid !== undefined) {
       await notifyUser(scoped, {
@@ -203,6 +243,7 @@ const defaultRuntime = createPluginRuntime();
 module.exports = {
   PLUGIN_ID,
   createPluginRuntime,
+  createOrdering,
   normalizeAssetSummary,
   normalizeRenameResult,
   resolveCommandTargets,
