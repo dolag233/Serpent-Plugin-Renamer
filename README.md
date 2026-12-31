@@ -1,5 +1,7 @@
 # Serpent Plugin Renamer
 
+适用于 Serpent 0.4.3 起的 0.x 版本。Serpent 0.2.1 至 0.4.2 请使用 [批量重命名 0.1.2](https://github.com/dolag233/Serpent-Plugin-Renamer/releases/tag/v0.1.2)。
+
 Serpent 官方批量重命名插件。选中资产后，在右键菜单中选择“批量重命名”（英文界面显示 “Batch Rename”）。插件会跟随 Serpent 的界面语言显示中文或英文。
 
 ## 功能

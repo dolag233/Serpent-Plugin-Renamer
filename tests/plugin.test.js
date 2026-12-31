@@ -244,3 +244,10 @@ test('a partial sort cannot renumber only part of the selection', async () => {
   assert.equal(await order.select('color', 'asc'), false);
   assert.deepEqual(order.current(), assets);
 });
+
+test('browse sorting requires Serpent 0.4.3 and uses a fresh release version', () => {
+  const manifest = require('../serpent-plugin.json');
+  assert.equal(manifest.engines.serpent, '>=0.4.3 <1.0.0');
+  assert.equal(manifest.version, require('../package.json').version);
+  assert.notEqual(manifest.version, '0.1.2');
+});

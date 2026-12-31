@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "id": "com.dolag.serpent.renamer",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "name": "Batch Renamer",
   "description": "Preview and batch-rename selected assets.",
   "locales": {
@@ -18,7 +18,7 @@
   "license": "MIT",
   "repository": "https://github.com/dolag233/Serpent-Plugin-Renamer",
   "engines": {
-    "serpent": ">=0.2.0 <1.0.0",
+    "serpent": ">=0.4.3 <1.0.0",
     "pluginApi": 1
   },
   "runtime": {
